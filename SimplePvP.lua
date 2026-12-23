@@ -8,6 +8,14 @@ local refresh, startMatch, addBgLive
 local PvP = C_PvP or {}
 local COMPLETE = Enum and Enum.PvPMatchState and Enum.PvPMatchState.Complete or 5
 local statKeys = { "kills", "deaths", "hk", "honor", "seconds", "streak", "best", "wins", "losses", "matches", "damage", "healing", "partial" }
+local media = "Interface\\AddOns\\SimplePvP\\Media\\"
+local paper, leather, green = media .. "Parchment", media .. "LeatherButton", media .. "GreenButton"
+local serif = media .. "PT_Serif-Web-Bold.ttf"
+local ink, cream, crimson = { .025, .025, .025 }, { 1, .94, .78 }, { .55, .12, .075 }
+local locale = GetLocale and GetLocale()
+if locale == "koKR" or locale == "zhCN" or locale == "zhTW" or locale == "jaJP" then
+    serif = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+end
 
 local function readable(value)
     return not (issecretvalue and issecretvalue(value))
@@ -64,15 +72,40 @@ local function add(name, key, amount)
     if amount and amount > 0 then eachStats(name, function(stats) stats[key] = stats[key] + amount end) end
 end
 
+local streakStyles = {
+    [2] = { name = "DOUBLE KILL", artwork = "KillstreakBanner", color = { 1, .70, .54 }, sparks = 2, power = .35 },
+    [3] = { name = "TRIPLE KILL", artwork = "TripleKill", color = { 1, .78, .43 }, sparks = 3, power = .48 },
+    [4] = { name = "QUAD KILL", artwork = "QuadKill", color = { 1, .51, .43 }, sparks = 4, power = .60, wave = true },
+    [5] = { name = "RAMPAGE", artwork = "Rampage", color = { 1, .79, .26 }, sparks = 6, power = .73, wave = true },
+    spree = { name = "KILLING SPREE", artwork = "KillingSpree", color = { 1, .48, .37 }, sparks = 6, power = .78, wave = true },
+    unstoppable = { name = "UNSTOPPABLE", artwork = "Unstoppable", color = { 1, .86, .37 }, sparks = 8, power = .9, wave = true },
+    nuclear = { name = "NUCLEAR", artwork = "Nuclear", color = { 1, .92, .53 }, sparks = 8, power = 1, wave = true, duration = 5.5 },
+}
+
 local function displayAlert(streak, battleground)
     if not db.alerts or streak < 2 or not alert then return end
-    local titles = { [2] = "DOUBLE KILL", [3] = "TRIPLE KILL", [4] = "QUAD KILL", [5] = "RAMPAGE" }
-    alert.title:SetText(titles[streak] or (streak >= 10 and "UNSTOPPABLE" or "KILLING SPREE"))
+    local nuclear = streak == 25
+    local style = nuclear and streakStyles.nuclear or streakStyles[streak] or (streak >= 10 and streakStyles.unstoppable or streakStyles.spree)
+    alert.style, alert.nuclear = style, nuclear
+    alert.banner:SetTexture(media .. style.artwork)
+    alert.title:SetText(style.name)
+    local titleSize = nuclear and 33 or 25
+    if alert.title:SetFont(serif, titleSize, "") == false then alert.title:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", titleSize, "") end
+    alert.title:ClearAllPoints(); alert.title:SetPoint("TOPLEFT", 150, nuclear and -45 or -51)
+    alert.title:SetSize(312, nuclear and 40 or 30)
     alert.detail:SetText(streak .. " killing blows without dying" .. (battleground and "  •  BG" or ""))
-    if streak >= 5 then alert.title:SetTextColor(1, .78, .25)
-    else alert.title:SetTextColor(1, .52, .42) end
+    local color = style.color
+    alert.title:SetTextColor(unpack(color))
+    alert.halo:SetVertexColor(unpack(color))
+    alert.wave:SetVertexColor(unpack(color))
+    for _, spark in ipairs(alert.sparks) do spark:SetVertexColor(unpack(color)) end
+    alert.fx:SetAlpha(0)
+    alert.fx:SetShown(nuclear)
+    alert.streak = streak
     alert.elapsed = 0
-    alert:SetAlpha(1)
+    alert:SetAlpha(0)
+    alert.content:SetScale(nuclear and .7 or .86)
+    alert.wave:Hide()
     alert:Show()
 end
 
@@ -390,8 +423,8 @@ end
 
 local function font(parent, size, color)
     local label = parent:CreateFontString(nil, "OVERLAY")
-    label:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, "OUTLINE")
-    label:SetTextColor(unpack(color or { .88, .92, .97 }))
+    if label:SetFont(serif, size, "") == false then label:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, "") end
+    label:SetTextColor(unpack(color or ink))
     label:SetJustifyH("LEFT")
     return label
 end
@@ -403,35 +436,230 @@ local function solid(parent, layer, r, g, b, a)
 end
 
 local function style(frame)
-    frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 15 })
-    frame:SetBackdropColor(.027, .042, .055, .98)
-    frame:SetBackdropBorderColor(.65, .48, .22, 1)
+    local cuts = { 0, .18, .82, 1 }
+    local pieces = {}
+    for y = 1, 3 do
+        for x = 1, 3 do
+            local texture = frame:CreateTexture(nil, "BACKGROUND")
+            texture:SetTexture(media .. "BattleJournal")
+            texture:SetTexCoord(cuts[x], cuts[x + 1], cuts[y], cuts[y + 1])
+            pieces[(y - 1) * 3 + x] = texture
+        end
+    end
+    local function resize(self, width, height)
+        local edge = math.min(36, width / 3, height / 3)
+        local xs, ys = { 0, edge, width - edge, width }, { 0, edge, height - edge, height }
+        for y = 1, 3 do
+            for x = 1, 3 do
+                local texture = pieces[(y - 1) * 3 + x]
+                texture:ClearAllPoints()
+                texture:SetPoint("TOPLEFT", self, "TOPLEFT", xs[x], -ys[y])
+                texture:SetSize(xs[x + 1] - xs[x], ys[y + 1] - ys[y])
+            end
+        end
+    end
+    frame:SetScript("OnSizeChanged", resize)
+    resize(frame, frame:GetWidth(), frame:GetHeight())
 end
 
-local function button(parent, text, width, x, y, handler)
-    local control = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    control:SetSize(width, 24)
+local function parchment(frame, shade)
+    frame:SetBackdrop({ bgFile = paper, edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    frame:SetBackdropColor(shade, shade * .96, shade * .90, 1)
+    frame:SetBackdropBorderColor(.52, .28, .13, 1)
+end
+
+local function gradientEdge(texture, orientation, startAlpha, endAlpha)
+    local r, g, b = .23, .025, .01
+    if texture.SetGradient and CreateColor then
+        texture:SetGradient(orientation, CreateColor(r, g, b, startAlpha), CreateColor(r, g, b, endAlpha))
+    elseif texture.SetGradientAlpha then
+        texture:SetGradientAlpha(orientation, r, g, b, startAlpha, r, g, b, endAlpha)
+    else
+        texture:SetColorTexture(r, g, b, math.max(startAlpha, endAlpha) * .65)
+    end
+end
+
+local function buildNuclearEffects()
+    local fx = CreateFrame("Frame", nil, UIParent)
+    fx:SetAllPoints(UIParent); fx:SetFrameStrata("LOW"); fx:EnableMouse(false)
+    local top = solid(fx, "BACKGROUND", 1, 1, 1, 1)
+    top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT"); top:SetHeight(110)
+    gradientEdge(top, "VERTICAL", 0, .48)
+    local bottom = solid(fx, "BACKGROUND", 1, 1, 1, 1)
+    bottom:SetPoint("BOTTOMLEFT"); bottom:SetPoint("BOTTOMRIGHT"); bottom:SetHeight(110)
+    gradientEdge(bottom, "VERTICAL", .48, 0)
+    local left = solid(fx, "BACKGROUND", 1, 1, 1, 1)
+    left:SetPoint("TOPLEFT"); left:SetPoint("BOTTOMLEFT"); left:SetWidth(145)
+    gradientEdge(left, "HORIZONTAL", .50, 0)
+    local right = solid(fx, "BACKGROUND", 1, 1, 1, 1)
+    right:SetPoint("TOPRIGHT"); right:SetPoint("BOTTOMRIGHT"); right:SetWidth(145)
+    gradientEdge(right, "HORIZONTAL", 0, .50)
+    fx.border, fx.edgeSparks, fx.cornerSparks = {}, {}, {}
+    -- Only draw the outer strips of the artwork so the combat area stays clear.
+    local side, vertical = .055, .085
+    local sections = {
+        { 0, 0, 1, vertical }, { 1 - side, vertical, 1, 1 - vertical },
+        { 0, 1 - vertical, 1, 1 }, { 0, vertical, side, 1 - vertical },
+    }
+    for i, section in ipairs(sections) do
+        local texture = fx:CreateTexture(nil, "ARTWORK")
+        texture:SetTexture(media .. "NuclearBorder")
+        texture:SetTexCoord(section[1], section[3], section[2], section[4])
+        fx.border[i] = texture
+    end
+    local function layout(self, width, height)
+        if width <= 0 or height <= 0 then return end
+        self.screenWidth, self.screenHeight = width, height
+        for i, section in ipairs(sections) do
+            local texture = self.border[i]
+            texture:ClearAllPoints()
+            texture:SetPoint("TOPLEFT", self, "TOPLEFT", width * section[1], -height * section[2])
+            texture:SetSize(width * (section[3] - section[1]), height * (section[4] - section[2]))
+        end
+    end
+    fx:SetScript("OnSizeChanged", layout)
+    layout(fx, UIParent:GetWidth(), UIParent:GetHeight())
+    for i = 1, 12 do
+        local spark = fx:CreateTexture(nil, "OVERLAY")
+        spark:SetTexture("Interface\\Cooldown\\star4"); spark:SetBlendMode("ADD")
+        spark:SetVertexColor(1, i % 3 == 0 and .96 or .57, .13, 1)
+        fx.edgeSparks[i] = spark
+    end
+    for i, anchor in ipairs({ "TOPLEFT", "TOPRIGHT", "BOTTOMRIGHT", "BOTTOMLEFT" }) do
+        local spark = fx:CreateTexture(nil, "OVERLAY")
+        spark:SetTexture("Interface\\Cooldown\\star4"); spark:SetBlendMode("ADD")
+        spark:SetVertexColor(1, .80, .22, 1)
+        spark:SetPoint("CENTER", fx, anchor, (i == 1 or i == 4) and 28 or -28, i <= 2 and -28 or 28)
+        fx.cornerSparks[i] = spark
+    end
+    fx.rings, fx.embers = {}, {}
+    for i = 1, 2 do
+        local ring = fx:CreateTexture(nil, "ARTWORK")
+        ring:SetTexture(media .. "ToastHalo"); ring:SetBlendMode("ADD")
+        ring:SetPoint("CENTER", alert, "CENTER")
+        ring:SetVertexColor(1, i == 1 and .48 or .82, .16, 1)
+        fx.rings[i] = ring
+    end
+    for i = 1, 18 do
+        local ember = fx:CreateTexture(nil, "OVERLAY")
+        ember:SetTexture("Interface\\Cooldown\\star4"); ember:SetBlendMode("ADD")
+        ember:SetVertexColor(1, i % 3 == 0 and .9 or .40, .15, 1)
+        fx.embers[i] = ember
+    end
+    fx:Hide()
+    return fx
+end
+
+local function perimeterPosition(width, height, distance)
+    local inset = 14
+    width, height = math.max(1, width - inset * 2), math.max(1, height - inset * 2)
+    distance = distance % (2 * (width + height))
+    if distance < width then return inset + distance, -inset end
+    distance = distance - width
+    if distance < height then return inset + width, -inset - distance end
+    distance = distance - height
+    if distance < width then return inset + width - distance, -inset - height end
+    return inset, -inset - height + distance - width
+end
+
+local function animateNuclear(fx, elapsed)
+    local edgeAlpha = math.min(1, elapsed / .20) * math.max(0, math.min(1, (5.45 - elapsed) / 1.8))
+    fx:SetAlpha(edgeAlpha)
+    for i, texture in ipairs(fx.border) do
+        local pulse = .79 + .21 * math.sin(elapsed * 4 - i * .8)^2
+        texture:SetAlpha(pulse)
+    end
+    local width, height = fx.screenWidth or UIParent:GetWidth(), fx.screenHeight or UIParent:GetHeight()
+    if width > 0 and height > 0 then
+        local perimeter = 2 * (width + height - 56)
+        for i, spark in ipairs(fx.edgeSparks) do
+            local group, tail = math.floor((i - 1) / 6), (i - 1) % 6
+            local distance = (elapsed * perimeter / 2.15 - tail * 32) * (group == 0 and 1 or -1) + group * perimeter / 2
+            local x, y = perimeterPosition(width, height, distance)
+            spark:ClearAllPoints(); spark:SetPoint("CENTER", fx, "TOPLEFT", x, y)
+            local size = 38 - tail * 5
+            spark:SetSize(size, size)
+            spark:SetAlpha((1 - tail / 7) * math.max(.25, 1 - elapsed / 5.5))
+        end
+    end
+    for _, spark in ipairs(fx.cornerSparks) do
+        local burst = math.max(0, 1 - elapsed / .9)
+        spark:SetShown(burst > 0)
+        spark:SetSize(25 + 72 * burst, 25 + 72 * burst)
+        spark:SetAlpha(burst)
+    end
+    for i, ring in ipairs(fx.rings) do
+        local progress = (elapsed - (i - 1) * .30) / 1.65
+        ring:SetShown(progress >= 0 and progress < 1)
+        if progress >= 0 and progress < 1 then
+            local size = 90 + 900 * (1 - (1 - progress)^2)
+            ring:SetSize(size, size); ring:SetAlpha(.82 * (1 - progress))
+        end
+    end
+    for i, ember in ipairs(fx.embers) do
+        local progress = (elapsed - (i % 3) * .07) / (1.45 + (i % 4) * .16)
+        ember:SetShown(progress >= 0 and progress < 1)
+        if progress >= 0 and progress < 1 then
+            local angle = i * math.pi * 2 / #fx.embers
+            local radius = 48 + (230 + (i % 4) * 45) * (1 - (1 - progress)^2)
+            ember:ClearAllPoints()
+            ember:SetPoint("CENTER", alert, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius - 80 * progress^2)
+            local size = 9 + 20 * (1 - progress)
+            ember:SetSize(size, size); ember:SetAlpha(.9 * (1 - progress))
+        end
+    end
+end
+
+local function paintButton(control)
+    local enabled = control:IsEnabled()
+    local shade = enabled and (control.pressed and .76 or control.hovered and 1 or .96) or control.selected and 1 or .58
+    local artwork = control.selected and green or leather
+    for _, texture in ipairs(control.skin) do
+        texture:SetTexture(artwork); texture:SetVertexColor(shade, shade, shade, 1)
+    end
+    control.caption:SetTextColor(unpack((enabled or control.selected) and cream or { .78, .69, .51 }))
+end
+
+local function button(parent, text, width, x, y, handler, height)
+    height = height or 25
+    local control = CreateFrame("Button", nil, parent)
+    control:SetSize(width, height)
     control:SetPoint("TOPLEFT", x, y)
+    local cap = math.min(height * .32, width / 2)
+    local left = control:CreateTexture(nil, "BACKGROUND")
+    left:SetPoint("TOPLEFT"); left:SetPoint("BOTTOMLEFT"); left:SetWidth(cap); left:SetTexCoord(0, .045, 0, 1)
+    local right = control:CreateTexture(nil, "BACKGROUND")
+    right:SetPoint("TOPRIGHT"); right:SetPoint("BOTTOMRIGHT"); right:SetWidth(cap); right:SetTexCoord(.955, 1, 0, 1)
+    local middle = control:CreateTexture(nil, "BACKGROUND")
+    middle:SetPoint("TOPLEFT", left, "TOPRIGHT"); middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
+    middle:SetTexCoord(.045, .955, 0, 1)
+    control.skin = { left, middle, right }
+    control.caption = font(control, 12, cream)
+    control.caption:SetDrawLayer("OVERLAY", 7); control.caption:SetPoint("CENTER")
+    control.caption:SetSize(width - 6, height - 4); control.caption:SetWordWrap(false)
+    control.caption:SetJustifyH("CENTER"); control.caption:SetJustifyV("MIDDLE")
+    function control:SetText(value) self.caption:SetText(value); self.caption:Show(); paintButton(self) end
     control:SetText(text)
+    control:SetScript("OnEnter", function(self) self.hovered = true; paintButton(self) end)
+    control:SetScript("OnLeave", function(self) self.hovered = false; self.pressed = false; paintButton(self) end)
+    control:SetScript("OnMouseDown", function(self) self.pressed = true; paintButton(self) end)
+    control:SetScript("OnMouseUp", function(self) self.pressed = false; paintButton(self) end)
+    control:SetScript("OnEnable", paintButton); control:SetScript("OnDisable", paintButton)
     control:SetScript("OnClick", handler)
     return control
 end
 
 local function headerControl(tooltip, handler)
-    local control = CreateFrame("Button", nil, panel, "BackdropTemplate")
-    control:SetSize(23, 23)
-    control:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    control:SetBackdropColor(.12, .065, .035, .96)
-    control:SetBackdropBorderColor(.58, .44, .24, .95)
-    control:SetScript("OnClick", handler)
+    local control = button(panel, "", 23, 0, 0, handler, 23)
+    control:ClearAllPoints()
     control:SetScript("OnEnter", function(self)
-        self:SetBackdropColor(.27, .15, .055, 1)
+        self.hovered = true; paintButton(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(type(tooltip) == "function" and tooltip() or tooltip)
         GameTooltip:Show()
     end)
     control:SetScript("OnLeave", function(self)
-        self:SetBackdropColor(.12, .065, .035, .96)
+        self.hovered = false; self.pressed = false; paintButton(self)
         GameTooltip:Hide()
     end)
     return control
@@ -450,7 +678,7 @@ end
 
 local function applyLayout()
     local bg = db.view == "bg"
-    panel:SetSize(340, db.compact and 184 or (bg and 394 or 344))
+    panel:SetSize(350, db.compact and 220 or (bg and 426 or 376))
     panel.compactButton.vertical:SetShown(db.compact == true)
     panel.details:SetShown(not db.compact)
     panel.details:SetHeight(bg and 200 or 150)
@@ -459,7 +687,7 @@ local function applyLayout()
     panel.details.alerts:ClearAllPoints()
     panel.details.alerts:SetPoint("TOPLEFT", 198, bg and -150 or -100)
     panel.details.note:ClearAllPoints()
-    panel.details.note:SetPoint("TOPLEFT", 2, bg and -183 or -133)
+    panel.details.note:SetPoint("TOP", 0, bg and -183 or -133)
 end
 
 refresh = function()
@@ -479,10 +707,12 @@ refresh = function()
         combined.seconds=combined.seconds+math.max(0,GetTime()-liveMatch.started)
         stats=combined
     end
-    panel.bg:SetEnabled(not bg)
-    panel.world:SetEnabled(bg)
-    panel.session:SetEnabled(db.scope ~= "session")
-    panel.lifetime:SetEnabled(db.scope ~= "lifetime")
+    panel.bg.selected, panel.world.selected = bg, not bg
+    panel.session.selected, panel.lifetime.selected = db.scope == "session", db.scope == "lifetime"
+    for _, control in ipairs({ panel.bg, panel.world, panel.session, panel.lifetime }) do
+        control:SetEnabled(not control.selected)
+        paintButton(control)
+    end
     panel.reset:SetEnabled(db.scope == "session")
     panel.kills:SetText(formatValue(stats.kills))
     panel.deaths:SetText(formatValue(stats.deaths))
@@ -493,9 +723,9 @@ refresh = function()
     panel.honor:SetText(formatValue(stats.honor))
     local detail = panel.details
     local decided = stats.wins + stats.losses
-    detail.firstLabel:SetText(bg and "Matches completed" or "Current streak")
+    detail.firstLabel:SetText(bg and "Matches completed" or "Current kill streak")
     detail.first:SetText(formatValue(bg and stats.matches or stats.streak))
-    detail.secondLabel:SetText(bg and "Wins / losses" or "Best streak")
+    detail.secondLabel:SetText(bg and "Wins / losses" or "Best kill streak")
     detail.second:SetText(bg and (stats.wins .. " / " .. stats.losses) or formatValue(stats.best))
     detail.thirdLabel:SetText(bg and "Win rate" or "Honor per hour")
     detail.third:SetText(bg and (decided > 0 and string.format("%.1f%%", 100 * stats.wins / decided) or "—")
@@ -506,7 +736,7 @@ refresh = function()
     detail.fifthLabel:SetText(bg and "Damage / healing" or "Killstreak popups")
     detail.fifth:SetText(bg and (formatValue(stats.damage) .. " / " .. formatValue(stats.healing)) or (db.alerts and "On" or "Off"))
     local currentStreak = liveMatch and not liveMatch.complete and liveMatch.streak or 0
-    detail.sixthLabel:SetText("Current / best streak")
+    detail.sixthLabel:SetText("Current / best kill streak")
     detail.sixth:SetText(formatValue(currentStreak) .. " / " .. formatValue(stats.best))
     detail.seventhLabel:SetText("Killstreak popups")
     detail.seventh:SetText(db.alerts and "On" or "Off")
@@ -517,7 +747,7 @@ end
 
 local function buildPanel()
     panel = CreateFrame("Frame", "SimplePvPPanel", UIParent, "BackdropTemplate")
-    panel:SetSize(340, 344)
+    panel:SetSize(350, 376)
     panel:SetPoint("CENTER", UIParent, "CENTER", db.x or 390, db.y or 0)
     panel:SetFrameStrata("DIALOG")
     panel:SetClampedToScreen(true)
@@ -532,47 +762,47 @@ local function buildPanel()
         if x and y and cx and cy then db.x, db.y = x - cx, y - cy end
     end)
     style(panel)
-    local title = font(panel, 21, { 1, .52, .42 })
-    title:SetPoint("TOPLEFT", 15, -11)
+    local title = font(panel, 22)
+    title:SetPoint("TOPLEFT", 38, -17)
     title:SetText("SimplePvP")
     local close = headerControl("Close", function() panel:Hide() end)
-    close:SetPoint("TOPRIGHT", -7, -8)
-    local closeIcon = font(close, 17, { 1, .77, .32 })
-    closeIcon:SetPoint("CENTER")
-    closeIcon:SetText("X")
+    close:SetPoint("TOPRIGHT", -32, -16)
+    for _, angle in ipairs({ math.pi / 4, -math.pi / 4 }) do
+        local stroke = solid(close, "OVERLAY", cream[1], cream[2], cream[3], 1)
+        stroke:SetSize(2, 14); stroke:SetPoint("CENTER"); stroke:SetRotation(angle)
+    end
     panel.compactButton = headerControl(function() return db.compact and "Expand" or "Minimize" end, function()
         db.compact = not db.compact
         applyLayout()
     end)
     panel.compactButton:SetPoint("RIGHT", close, "LEFT", -4, 0)
-    local horizontal = solid(panel.compactButton, "OVERLAY", 1, .77, .32, 1)
+    local horizontal = solid(panel.compactButton, "OVERLAY", cream[1], cream[2], cream[3], 1)
     horizontal:SetSize(11, 2)
     horizontal:SetPoint("CENTER")
-    panel.compactButton.vertical = solid(panel.compactButton, "OVERLAY", 1, .77, .32, 1)
+    panel.compactButton.vertical = solid(panel.compactButton, "OVERLAY", cream[1], cream[2], cream[3], 1)
     panel.compactButton.vertical:SetSize(2, 11)
     panel.compactButton.vertical:SetPoint("CENTER")
-    panel.world = button(panel, "World PvP", 152, 15, -42, function() db.view = "world" applyLayout() refresh() end)
-    panel.bg = button(panel, "Battlegrounds", 152, 173, -42, function() db.view = "bg" applyLayout() refresh() end)
-    panel.session = button(panel, "Session", 98, 15, -72, function() db.scope = "session" refresh() end)
-    panel.lifetime = button(panel, "Lifetime", 98, 119, -72, function() db.scope = "lifetime" refresh() end)
-    panel.reset = button(panel, "Reset session", 102, 223, -72, function()
+    panel.world = button(panel, "World PvP", 153, 19, -45, function() db.view = "world" applyLayout() refresh() end)
+    panel.bg = button(panel, "Battlegrounds", 153, 178, -45, function() db.view = "bg" applyLayout() refresh() end)
+    panel.session = button(panel, "Session", 100, 19, -76, function() db.scope = "session" refresh() end)
+    panel.lifetime = button(panel, "Lifetime", 100, 125, -76, function() db.scope = "lifetime" refresh() end)
+    panel.reset = button(panel, "Reset session", 100, 231, -76, function()
         db.session[db.view] = newStats()
         refresh()
     end)
     local metrics = { { "kills", "Killing blows" }, { "deaths", "PvP deaths" }, { "kd", "K/D ratio" },
         { "hk", "Honorable kills" }, { "assists", "Assists" }, { "honor", "Honor" } }
     for index, metric in ipairs(metrics) do
-        local x, y = 15 + ((index - 1) % 3) * 104, -102 - math.floor((index - 1) / 3) * 36
-        local card = CreateFrame("Frame", nil, panel)
+        local x, y = 19 + ((index - 1) % 3) * 106, -107 - math.floor((index - 1) / 3) * 49
+        local card = CreateFrame("Frame", nil, panel, "BackdropTemplate")
         card:SetPoint("TOPLEFT", x, y)
-        card:SetSize(102, 34)
-        local background = solid(card, "BACKGROUND", .075, .095, .13, .95)
-        background:SetAllPoints()
-        local label = font(card, 10, { .68, .74, .81 })
-        label:SetPoint("TOPLEFT", 6, -3)
+        card:SetSize(100, 44)
+        parchment(card, .94)
+        local label = font(card, 11)
+        label:SetPoint("TOP", 0, -5); label:SetSize(94, 14); label:SetJustifyH("CENTER")
         label:SetText(metric[2])
-        local value = font(card, 15, metric[1] == "deaths" and { 1, .50, .45 } or { .67, .94, .60 })
-        value:SetPoint("TOPLEFT", 6, -15)
+        local value = font(card, 20, metric[1] == "deaths" and crimson or ink)
+        value:SetPoint("TOP", 0, -20); value:SetSize(94, 23); value:SetJustifyH("CENTER")
         panel[metric[1]] = value
         if metric[1] == "honor" then panel.honorLabel = label end
         if metric[1] == "assists" then
@@ -586,49 +816,98 @@ local function buildPanel()
             card:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end
     end
-    panel.status = font(panel, 10, { .62, .70, .79 })
-    panel.status:SetPoint("TOPRIGHT", -64, -15)
+    panel.status = font(panel, 11)
+    panel.status:SetPoint("TOPRIGHT", -91, -21); panel.status:SetSize(120, 15); panel.status:SetJustifyH("RIGHT"); panel.status:SetWordWrap(false)
     local detail = CreateFrame("Frame", nil, panel)
     panel.details = detail
-    detail:SetPoint("TOPLEFT", 15, -182)
-    detail:SetSize(310, 150)
+    detail:SetPoint("TOPLEFT", 19, -210)
+    detail:SetSize(312, 150)
     for index, name in ipairs({ "first", "second", "third", "fourth", "fifth", "sixth", "seventh" }) do
         local y = -(index - 1) * 25
-        local row = CreateFrame("Frame", nil, detail)
+        local row = CreateFrame("Frame", nil, detail, "BackdropTemplate")
         row:SetPoint("TOPLEFT", 0, y)
-        row:SetSize(310, 23)
+        row:SetSize(312, 23)
         detail[name .. "Row"] = row
-        local background = solid(row, "BACKGROUND", .075, .095, .13, index % 2 == 1 and .8 or .38)
-        background:SetAllPoints()
+        parchment(row, index % 2 == 1 and .94 or 1)
         local label = font(row, 12)
-        label:SetPoint("TOPLEFT", 7, -5)
+        label:SetPoint("TOPLEFT", 7, -2); label:SetSize(184, 19); label:SetJustifyV("MIDDLE"); label:SetWordWrap(false)
         detail[name .. "Label"] = label
-        local value = font(row, 13, { 1, .78, .32 })
+        local value = font(row, 13)
         value:SetJustifyH("RIGHT")
-        value:SetPoint("TOPRIGHT", -8, -4)
+        value:SetPoint("TOPRIGHT", -8, -2); value:SetSize(105, 19); value:SetJustifyV("MIDDLE"); value:SetWordWrap(false)
         detail[name] = value
     end
-    detail.alerts = button(detail, "Disable", 65, 198, -100, function() db.alerts = not db.alerts refresh() end)
-    detail.note = font(detail, 10, { .65, .72, .79 })
-    detail.note:SetPoint("TOPLEFT", 2, -133)
+    detail.alerts = button(detail, "Disable", 65, 198, -100, function() db.alerts = not db.alerts refresh() end, 23)
+    detail.alerts:SetFrameLevel(detail:GetFrameLevel() + 3)
+    detail.note = font(detail, 10)
+    detail.note:SetPoint("TOP", 0, -133)
+    detail.note:SetSize(280, 16); detail.note:SetJustifyH("CENTER"); detail.note:SetWordWrap(false)
     applyLayout()
     panel:SetScript("OnShow", refresh)
     panel:Hide()
     table.insert(UISpecialFrames, "SimplePvPPanel")
 
-    alert = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    alert:SetSize(310, 70)
-    alert:SetPoint("TOP", UIParent, "TOP", 0, -170)
-    alert:SetFrameStrata("HIGH")
-    style(alert)
-    alert.title = font(alert, 22, { 1, .52, .42 })
-    alert.title:SetPoint("TOP", 0, -12)
-    alert.detail = font(alert, 12)
-    alert.detail:SetPoint("TOP", 0, -40)
+    alert = CreateFrame("Frame", "SimplePvPAlert", UIParent)
+    alert:SetSize(510, 170)
+    alert:SetPoint("TOP", UIParent, "TOP", 0, -145)
+    alert:SetFrameStrata("FULLSCREEN_DIALOG")
+    local content = CreateFrame("Frame", nil, alert)
+    content:SetSize(510, 170); content:SetPoint("CENTER", alert, "CENTER")
+    alert.content = content
+    local banner = content:CreateTexture(nil, "BACKGROUND")
+    banner:SetTexture(media .. "KillstreakBanner"); banner:SetAllPoints(); banner:SetTexCoord(0, 1, 0, 342 / 512)
+    alert.banner = banner
+    alert.halo = content:CreateTexture(nil, "ARTWORK")
+    alert.halo:SetTexture(media .. "ToastHalo"); alert.halo:SetBlendMode("ADD")
+    alert.halo:SetSize(155, 155); alert.halo:SetPoint("CENTER", content, "TOPLEFT", 96, -83)
+    alert.wave = content:CreateTexture(nil, "ARTWORK")
+    alert.wave:SetTexture(media .. "ToastHalo"); alert.wave:SetBlendMode("ADD")
+    alert.wave:SetPoint("CENTER", content, "TOPLEFT", 96, -83); alert.wave:Hide()
+    alert.sparks = {}
+    local positions = { { 96, -20 }, { 55, -120 }, { 290, -23 }, { 470, -82 }, { 292, -146 }, { 137, -137 }, { 213, -36 }, { 403, -133 } }
+    for i, position in ipairs(positions) do
+        local spark = content:CreateTexture(nil, "OVERLAY")
+        spark:SetTexture("Interface\\Cooldown\\star4"); spark:SetBlendMode("ADD")
+        spark:SetPoint("CENTER", content, "TOPLEFT", position[1], position[2]); spark:Hide()
+        alert.sparks[i] = spark
+    end
+    alert.title = font(content, 25, cream)
+    alert.title:SetPoint("TOPLEFT", 150, -51); alert.title:SetSize(312, 30); alert.title:SetJustifyH("CENTER")
+    alert.detail = font(content, 13, cream)
+    alert.detail:SetPoint("TOPLEFT", 154, -87); alert.detail:SetSize(304, 22); alert.detail:SetJustifyH("CENTER")
+    alert.fx = buildNuclearEffects()
+    alert:SetScript("OnHide", function(self) self.fx:Hide() end)
     alert:SetScript("OnUpdate", function(self, elapsed)
         self.elapsed = self.elapsed + elapsed
-        if self.elapsed >= 3 then self:Hide()
-        elseif self.elapsed > 2 then self:SetAlpha(3 - self.elapsed) end
+        local duration = self.style.duration or 3
+        if self.elapsed >= duration then self:Hide(); return end
+        local reveal = math.min(1, self.elapsed / (self.nuclear and .32 or .22))
+        local fade = math.min(1, (duration - self.elapsed) / .55)
+        local settle = math.max(0, 1 - math.max(0, self.elapsed - .32) / .40)
+        self:SetAlpha(reveal * fade)
+        local scale = self.nuclear and (.70 + .60 * (1 - (1 - reveal)^3) - .12 * (1 - settle))
+            or (.86 + .18 * (1 - (1 - reveal)^3) - .04 * (1 - settle))
+        self.content:SetScale(scale)
+        local strength = self.style.power
+        local flash = math.max(0, 1 - self.elapsed / .55)
+        self.halo:SetAlpha(math.min(1, strength * (.55 + .45 * math.sin(self.elapsed * 4)^2) + flash * .30))
+        self.halo:SetSize(145 + flash * 28, 145 + flash * 28)
+        local waveProgress = self.elapsed / .9
+        self.wave:SetShown(self.style.wave == true and waveProgress < 1)
+        if self.style.wave and waveProgress < 1 then
+            local size = 65 + 220 * waveProgress
+            self.wave:SetSize(size, size); self.wave:SetAlpha(strength * .60 * (1 - waveProgress))
+        end
+        local count = self.style.sparks
+        for i, spark in ipairs(self.sparks) do
+            spark:SetShown(i <= count)
+            if i <= count then
+                local size = 10 + strength * 9 + flash * 9
+                spark:SetSize(size, size)
+                spark:SetAlpha(math.min(1, strength * (.28 + .72 * math.sin(self.elapsed * 5 + i)^4) + flash * .4))
+            end
+        end
+        if self.nuclear then animateNuclear(self.fx, self.elapsed) end
     end)
     alert:Hide()
 end
@@ -725,7 +1004,17 @@ end
 
 SLASH_SIMPLEPVP1 = "/simplepvp"
 SLASH_SIMPLEPVP2 = "/spvp"
-SlashCmdList.SIMPLEPVP = function()
+SlashCmdList.SIMPLEPVP = function(message)
     if not panel then return end
+    if message == "preview" then displayAlert(5, db.view == "bg"); return end
+    if message == "preview nuclear" then displayAlert(25, db.view == "bg"); return end
+    if message == "preview all" then
+        local battleground = db.view == "bg"
+        for index, streak in ipairs({ 2, 3, 4, 5, 7, 10 }) do
+            local value = streak
+            C_Timer.After((index - 1) * 3.2, function() displayAlert(value, battleground) end)
+        end
+        return
+    end
     if panel:IsShown() then panel:Hide() else panel:Show() refresh() end
 end

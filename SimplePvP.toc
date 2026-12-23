@@ -2,6 +2,6 @@
 ## Title: SimplePvP
 ## Notes: Separate world PvP and battleground statistics for World of Warcraft Forever.
 ## Author: SimpleAddons
-## Version: 0.1.4
+## Version: 0.1.6
 ## SavedVariablesPerCharacter: SimplePvPDB
 SimplePvP.lua
